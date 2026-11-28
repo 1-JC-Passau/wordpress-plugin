@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       1. JC Passau
  * Description:       Vereinsspezifische Erweiterungen für die Website des 1. JC Passau (u. a. Import der bayerischen Schulferien als Squadeno-Schließzeiten).
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Author:            1. JC Passau

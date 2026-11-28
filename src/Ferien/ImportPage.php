@@ -14,6 +14,8 @@ final class ImportPage
 {
     public const SLUG   = 'jc-passau-ferien';
     private const ACTION = 'jc_passau_ferien_import';
+    /** Merkt sich die Auswahl „einzelne unterrichtsfreie Tage einbeziehen" */
+    private const OPTION_SINGLE_DAYS = 'jc_passau_ferien_single_days';
 
     public function __construct(private readonly Importer $importer)
     {
@@ -37,9 +39,12 @@ final class ImportPage
         }
         check_admin_referer(self::ACTION);
 
-        $year   = isset($_POST['year']) ? (int) $_POST['year'] : 0;
+        $year       = isset($_POST['year']) ? (int) $_POST['year'] : 0;
+        $singleDays = ! empty($_POST['single_days']);
+        update_option(self::OPTION_SINGLE_DAYS, $singleDays ? '1' : '0', false);
+
         $result = in_array($year, self::years(), true)
-            ? $this->importer->import($year)
+            ? $this->importer->import($year, $singleDays)
             : new WP_Error('jc_ferien_year', 'Ungültiges Jahr.');
 
         set_transient(self::noticeKey(), ['year' => $year, 'result' => $result], 60);
@@ -60,19 +65,23 @@ final class ImportPage
             return;
         }
 
-        echo '<p>Legt alle bayerischen Schulferien des gewählten Jahres als Squadeno-Schließzeiten (gültig für alle Sportarten) an. '
-            . 'Bereits importierte Ferien werden übersprungen, von Hand angelegte Schließzeiten bleiben unverändert. Quelle: ferien-api.de.</p>';
+        echo '<p>Gleicht die bayerischen Schulferien des gewählten Jahres mit den Squadeno-Schließzeiten (gültig für alle Sportarten) ab: '
+            . 'fehlende Ferien werden angelegt, geänderte Termine korrigiert und abgewählte importierte Schließzeiten in den Papierkorb verschoben. '
+            . 'Der Import kann jederzeit erneut ausgeführt werden. Von Hand angelegte Schließzeiten bleiben unverändert. '
+            . 'Quelle: <a href="https://www.km.bayern.de/termine/ferien-und-feiertage" target="_blank" rel="noopener">Bayerisches Staatsministerium für Unterricht und Kultus</a>.</p>';
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">';
         wp_nonce_field(self::ACTION);
-        echo '<label for="jc-ferien-year">Jahr </label><select id="jc-ferien-year" name="year">';
+        echo '<p><label for="jc-ferien-year">Jahr </label><select id="jc-ferien-year" name="year">';
         foreach (self::years() as $year) {
             echo '<option value="' . esc_attr((string) $year) . '">' . esc_html((string) $year) . '</option>';
         }
-        echo '</select> ';
-        submit_button('Ferien importieren', 'primary', 'submit', false);
-        echo '</form>';
+        echo '</select></p>';
+        echo '<p><label><input type="checkbox" name="single_days" value="1"' . checked(get_option(self::OPTION_SINGLE_DAYS) === '1', true, false) . '> '
+            . 'Einzelne unterrichtsfreie Tage einbeziehen (z. B. Buß- und Bettag)</label></p><p>';
+        submit_button('Ferien abgleichen', 'primary', 'submit', false);
+        echo '</p></form>';
 
         echo '<p><a href="' . esc_url(admin_url('edit.php?post_type=' . Importer::POST_TYPE)) . '">Zu den Schließzeiten</a></p></div>';
     }
@@ -93,14 +102,19 @@ final class ImportPage
         }
 
         $message = sprintf(
-            'Ferien %d: %d importiert, %d bereits vorhanden.',
+            'Ferien %d: %d neu, %d aktualisiert, %d entfernt, %d unverändert.',
             (int) $notice['year'],
-            count($result['imported']),
-            count($result['skipped'])
+            count($result['created']),
+            count($result['updated']),
+            count($result['removed']),
+            count($result['unchanged'])
         );
         echo '<div class="notice notice-success"><p>' . esc_html($message) . '</p>';
-        if ($result['imported'] !== []) {
-            echo '<p>' . esc_html('Neu: ' . implode(', ', $result['imported'])) . '</p>';
+        $labels = ['created' => 'Neu', 'updated' => 'Aktualisiert', 'removed' => 'In den Papierkorb verschoben'];
+        foreach ($labels as $key => $label) {
+            if ($result[$key] !== []) {
+                echo '<p>' . esc_html($label . ': ' . implode(', ', $result[$key])) . '</p>';
+            }
         }
         echo '</div>';
     }
